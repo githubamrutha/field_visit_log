@@ -40,6 +40,10 @@ void main() {
       find.byKey(const Key('note_field')),
       'Shutter down for lunch, revisit at 3 PM',
     );
+    await tester.ensureVisible(find.byKey(const Key('sample_photo_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sample_photo_button')));
+    await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.byKey(const Key('save_visit_button')));
     await tester.tap(find.byKey(const Key('save_visit_button')));
@@ -49,6 +53,7 @@ void main() {
     expect(find.text('Balaji Mini Mart'), findsOneWidget);
     expect(find.text('Shop Closed'), findsOneWidget);
     expect(find.textContaining('Sync failed'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
 
     // Restore signal via the Online chip and watch automatic sync succeed.
     await tester.tap(find.byKey(const Key('network_online')));

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../models/visit.dart';
 import '../services/visit_sync_controller.dart';
+import '../utils/sample_shop_photo.dart';
 
 /// Form screen for logging a new shop visit (shop name, outcome, note,
 /// and optional shop-front photo).
@@ -72,80 +72,13 @@ class _LogVisitScreenState extends State<LogVisitScreen> {
     }
   }
 
-  /// Generates a lightweight shop-front sample image in memory so reviewers on
-  /// web/emulators without a camera can still test photo attachment & persistence.
-  Future<void> _attachSamplePhoto() async {
-    setState(() => _photoError = null);
-    final shopLabel = _shopNameController.text.trim().isEmpty
-        ? 'SHOP FRONT'
-        : _shopNameController.text.trim().toUpperCase();
-
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    const size = Size(320, 200);
-
-    // Sky & pavement
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, size.height),
-      Paint()..color = const Color(0xFFE0F2FE),
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(0, 165, size.width, 35),
-      Paint()..color = const Color(0xFF94A3B8),
-    );
-
-    // Storefront wall
-    canvas.drawRect(
-      const Rect.fromLTWH(40, 40, 240, 125),
-      Paint()..color = const Color(0xFFFEF3C7),
-    );
-
-    // Striped awning
-    for (var i = 0; i < 8; i++) {
-      canvas.drawRect(
-        Rect.fromLTWH(34 + i * 31.5, 40, 31.5, 28),
-        Paint()
-          ..color = i.isEven
-              ? const Color(0xFF0F766E)
-              : const Color(0xFFFFFFFF),
-      );
-    }
-
-    // Window & door
-    canvas.drawRect(
-      const Rect.fromLTWH(64, 86, 100, 56),
-      Paint()..color = const Color(0xFFBAE6FD),
-    );
-    canvas.drawRect(
-      const Rect.fromLTWH(188, 86, 62, 79),
-      Paint()..color = const Color(0xFF78350F),
-    );
-
-    // Sign text
-    final builder = ui.ParagraphBuilder(
-      ui.ParagraphStyle(textAlign: TextAlign.center, maxLines: 1),
-    )
-      ..pushStyle(
-        ui.TextStyle(
-          color: const Color(0xFF0F172A),
-          fontSize: 13,
-          fontWeight: FontWeight.bold,
-        ),
-      )
-      ..addText(shopLabel);
-    final paragraph = builder.build()
-      ..layout(const ui.ParagraphConstraints(width: 220));
-    canvas.drawParagraph(paragraph, const Offset(50, 14));
-
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(320, 200);
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-    if (byteData == null || !mounted) return;
-
-    final bytes = byteData.buffer.asUint8List();
+  /// Attaches a deterministic lightweight shop-front sample image so reviewers
+  /// on web/emulators without a camera can test photo attachment & persistence.
+  void _attachSamplePhoto() {
     setState(() {
-      _photoBytes = bytes;
-      _photoBase64 = base64Encode(bytes);
+      _photoError = null;
+      _photoBytes = SampleShopPhoto.bytes;
+      _photoBase64 = SampleShopPhoto.base64;
     });
   }
 
