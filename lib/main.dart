@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'screens/today_visits_screen.dart';
+import 'services/connectivity_service.dart';
 import 'services/sync_endpoint.dart';
 import 'services/visit_storage.dart';
 import 'services/visit_sync_controller.dart';
@@ -36,7 +37,8 @@ class _FieldVisitAppState extends State<FieldVisitApp> {
     _controller = widget.controller ??
         VisitSyncController(
           storage: SharedPreferencesVisitStorage(),
-          endpoint: StubSyncEndpoint(initialCondition: NetworkCondition.flaky),
+          endpoint: StubSyncEndpoint(),
+          connectivity: DeviceConnectivityMonitor(),
         );
     if (!_controller.isInitialized) {
       _controller.initialize();

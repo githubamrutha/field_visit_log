@@ -1,20 +1,6 @@
-import 'dart:math';
-
 import '../models/visit.dart';
 
-/// Simulated field connectivity states so reviewers and agents can test
-/// offline queueing, flaky uploads, and automatic recovery.
-enum NetworkCondition {
-  online('Online', 'All syncs succeed'),
-  flaky('Flaky (50%)', 'Drops ~50% of requests'),
-  offline('No Signal', 'Saved locally, queued to sync');
-
-  const NetworkCondition(this.label, this.description);
-  final String label;
-  final String description;
-}
-
-/// Exception thrown when uploading a visit to the remote stub fails.
+/// Exception thrown when uploading a visit to the remote endpoint fails.
 class SyncException implements Exception {
   const SyncException(this.message);
   final String message;
@@ -25,37 +11,28 @@ class SyncException implements Exception {
 
 /// Remote endpoint contract for uploading a locally saved [Visit].
 abstract class VisitSyncEndpoint {
-  NetworkCondition get condition;
-  set condition(NetworkCondition value);
-
   Future<void> uploadVisit(Visit visit);
 }
 
-/// Local stub simulating a flaky field API with idempotent visit ID tracking.
+/// Local stub representing a remote backend with idempotent visit ID tracking.
+///
+/// Only called once [VisitSyncController] confirms real internet connectivity.
 class StubSyncEndpoint implements VisitSyncEndpoint {
   StubSyncEndpoint({
-    NetworkCondition initialCondition = NetworkCondition.online,
     this.latency = const Duration(milliseconds: 450),
-    Random? random,
-  })  : _condition = initialCondition,
-        _random = random ?? Random();
+    this.onUpload,
+  });
 
   final Duration latency;
-  final Random _random;
+
+  /// Optional callback for tests to inject transient upload failures.
+  final Future<void> Function(Visit visit)? onUpload;
+
   final Set<String> _serverReceivedIds = <String>{};
 
-  NetworkCondition _condition;
-
-  @override
-  NetworkCondition get condition => _condition;
-
-  @override
-  set condition(NetworkCondition value) {
-    _condition = value;
-  }
-
   /// Exposed for diagnostics/tests to verify idempotent server receipts.
-  Set<String> get serverReceivedIds => Set<String>.unmodifiable(_serverReceivedIds);
+  Set<String> get serverReceivedIds =>
+      Set<String>.unmodifiable(_serverReceivedIds);
 
   @override
   Future<void> uploadVisit(Visit visit) async {
@@ -63,16 +40,8 @@ class StubSyncEndpoint implements VisitSyncEndpoint {
       await Future<void>.delayed(latency);
     }
 
-    switch (_condition) {
-      case NetworkCondition.offline:
-        throw const SyncException('No cellular signal');
-      case NetworkCondition.flaky:
-        if (_random.nextBool()) {
-          throw const SyncException('Connection dropped (503)');
-        }
-        break;
-      case NetworkCondition.online:
-        break;
+    if (onUpload != null) {
+      await onUpload!(visit);
     }
 
     // Idempotent insert by client-generated visit ID.

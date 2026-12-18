@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../models/visit.dart';
-import '../services/sync_endpoint.dart';
 import '../services/visit_sync_controller.dart';
 import '../widgets/sync_status_badge.dart';
 import 'log_visit_screen.dart';
@@ -45,7 +44,20 @@ class TodayVisitsScreen extends StatelessWidget {
                   child: TextButton.icon(
                     onPressed: controller.isSyncing
                         ? null
-                        : () => controller.retryAllNow(),
+                        : () async {
+                            final online = await controller.retryAllNow();
+                            if (!online && context.mounted) {
+                              ScaffoldMessenger.of(context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'No internet connection — visits are saved locally and will sync when back online.',
+                                    ),
+                                  ),
+                                );
+                            }
+                          },
                     style: TextButton.styleFrom(
                       foregroundColor: Colors.white,
                     ),
@@ -62,7 +74,7 @@ class TodayVisitsScreen extends StatelessWidget {
                   ? const Center(child: CircularProgressIndicator())
                   : Column(
                       children: <Widget>[
-                        _SignalAndSummaryPanel(controller: controller),
+                        _ConnectionStatusPanel(controller: controller),
                         Expanded(
                           child: visits.isEmpty
                               ? _EmptyVisitsView(
@@ -79,6 +91,7 @@ class TodayVisitsScreen extends StatelessWidget {
                                     final visit = visits[index];
                                     return _VisitCard(
                                       visit: visit,
+                                      isOnline: controller.isOnline,
                                       onRetry: () =>
                                           controller.retryVisit(visit.id),
                                       onTapPhoto: visit.photoBase64 == null
@@ -185,42 +198,36 @@ class TodayVisitsScreen extends StatelessWidget {
   }
 }
 
-class _SignalAndSummaryPanel extends StatelessWidget {
-  const _SignalAndSummaryPanel({required this.controller});
+class _ConnectionStatusPanel extends StatelessWidget {
+  const _ConnectionStatusPanel({required this.controller});
 
   final VisitSyncController controller;
 
   @override
   Widget build(BuildContext context) {
-    final condition = controller.networkCondition;
+    final isOnline = controller.isOnline;
     final total = controller.todayVisits.length;
     final synced = controller.syncedTodayCount;
     final waiting = controller.pendingTodayCount;
 
-    final Color bannerColor;
-    final IconData signalIcon;
-    switch (condition) {
-      case NetworkCondition.online:
-        bannerColor = const Color(0xFF0F766E);
-        signalIcon = Icons.signal_cellular_alt_rounded;
-        break;
-      case NetworkCondition.flaky:
-        bannerColor = const Color(0xFFB45309);
-        signalIcon = Icons.signal_cellular_alt_2_bar_rounded;
-        break;
-      case NetworkCondition.offline:
-        bannerColor = const Color(0xFFB91C1C);
-        signalIcon = Icons.signal_cellular_off_rounded;
-        break;
-    }
+    final Color statusColor =
+        isOnline ? const Color(0xFF0F766E) : const Color(0xFFB91C1C);
+    final Color cardColor = isOnline
+        ? const Color(0xFF0F766E).withOpacity(0.08)
+        : const Color(0xFFB91C1C).withOpacity(0.08);
+    final IconData statusIcon =
+        isOnline ? Icons.cloud_done_outlined : Icons.cloud_off_rounded;
+    final String statusTitle =
+        isOnline ? 'Online • Connected' : 'Offline • No internet connection';
 
     return Card(
+      key: const Key('connection_status_panel'),
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       elevation: 0,
-      color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.45),
+      color: cardColor,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: Colors.grey.shade300),
+        side: BorderSide(color: statusColor.withOpacity(0.3)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -229,14 +236,14 @@ class _SignalAndSummaryPanel extends StatelessWidget {
           children: <Widget>[
             Row(
               children: <Widget>[
-                Icon(signalIcon, size: 18, color: bannerColor),
+                Icon(statusIcon, size: 18, color: statusColor),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Signal Simulator: ${condition.label}',
+                    statusTitle,
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      color: bannerColor,
+                      color: statusColor,
                     ),
                   ),
                 ),
@@ -248,24 +255,14 @@ class _SignalAndSummaryPanel extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: NetworkCondition.values.map((option) {
-                final selected = option == condition;
-                return ChoiceChip(
-                  key: Key('network_${option.name}'),
-                  label: Text(option.label),
-                  selected: selected,
-                  onSelected: (_) => controller.setNetworkCondition(option),
-                );
-              }).toList(),
-            ),
-            if (waiting > 0) ...<Widget>[
-              const SizedBox(height: 8),
+            if (!isOnline || waiting > 0) ...<Widget>[
+              const SizedBox(height: 6),
               Text(
-                '$waiting visit${waiting == 1 ? '' : 's'} queued on device — nothing is lost if you close the app.',
+                !isOnline
+                    ? (waiting > 0
+                        ? '$waiting visit${waiting == 1 ? '' : 's'} saved locally — will sync automatically when internet returns.'
+                        : 'Visits are saved on your device and will sync automatically when internet returns.')
+                    : '$waiting visit${waiting == 1 ? '' : 's'} queued to sync.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Colors.grey.shade800,
                     ),
@@ -336,11 +333,13 @@ class _EmptyVisitsView extends StatelessWidget {
 class _VisitCard extends StatelessWidget {
   const _VisitCard({
     required this.visit,
+    required this.isOnline,
     required this.onRetry,
     this.onTapPhoto,
   });
 
   final Visit visit;
+  final bool isOnline;
   final VoidCallback onRetry;
   final VoidCallback? onTapPhoto;
 
@@ -421,7 +420,7 @@ class _VisitCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    _statusDetail(visit),
+                    _statusDetail(visit, isOnline),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: Colors.grey.shade700,
                         ),
@@ -446,14 +445,16 @@ class _VisitCard extends StatelessWidget {
     );
   }
 
-  static String _statusDetail(Visit visit) {
+  static String _statusDetail(Visit visit, bool isOnline) {
     switch (visit.syncStatus) {
       case SyncStatus.synced:
         return visit.syncedAt != null
             ? 'Uploaded at ${_formatTime(visit.syncedAt!)}'
             : 'Uploaded';
       case SyncStatus.pending:
-        return 'Saved locally';
+        return isOnline
+            ? 'Saved locally • Queued to upload'
+            : 'Saved locally • Waiting for internet';
       case SyncStatus.syncing:
         return 'Sending to server...';
       case SyncStatus.failed:

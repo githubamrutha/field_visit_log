@@ -2,28 +2,29 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:field_visit_log/main.dart';
+import 'package:field_visit_log/services/connectivity_service.dart';
 import 'package:field_visit_log/services/sync_endpoint.dart';
 import 'package:field_visit_log/services/visit_storage.dart';
 import 'package:field_visit_log/services/visit_sync_controller.dart';
 
 void main() {
-  testWidgets('logs a visit offline, shows failed sync, and retries to synced',
+  testWidgets('logs a visit offline, stays pending, and syncs when online',
       (WidgetTester tester) async {
     final storage = InMemoryVisitStorage();
-    final endpoint = StubSyncEndpoint(
-      initialCondition: NetworkCondition.offline,
-      latency: Duration.zero,
-    );
+    final endpoint = StubSyncEndpoint(latency: Duration.zero);
+    final connectivity = FakeConnectivityMonitor(initialOnline: false);
     final controller = VisitSyncController(
       storage: storage,
       endpoint: endpoint,
-      baseRetryDelay: const Duration(seconds: 30),
+      connectivity: connectivity,
+      offlineRecheckInterval: Duration.zero,
     );
     await controller.initialize();
 
     await tester.pumpWidget(FieldVisitApp(controller: controller));
     await tester.pumpAndSettle();
 
+    expect(find.text('Offline • No internet connection'), findsOneWidget);
     expect(find.text('No visits logged today'), findsOneWidget);
 
     // Open the Log Visit screen.
@@ -49,19 +50,25 @@ void main() {
     await tester.tap(find.byKey(const Key('save_visit_button')));
     await tester.pumpAndSettle();
 
-    // Returned to Today's Visits; visit is saved and shows Sync failed offline.
+    // Returned to Today's Visits; visit stays queued offline (never marked Synced).
     expect(find.text('Balaji Mini Mart'), findsOneWidget);
     expect(find.text('Shop Closed'), findsOneWidget);
-    expect(find.textContaining('Sync failed'), findsOneWidget);
+    expect(find.text('Pending sync'), findsOneWidget);
+    expect(find.text('Saved locally • Waiting for internet'), findsOneWidget);
+    expect(find.text('0/1 synced'), findsOneWidget);
     expect(find.byType(Image), findsOneWidget);
+    expect(endpoint.serverReceivedIds, isEmpty);
 
-    // Restore signal via the Online chip and watch automatic sync succeed.
-    await tester.tap(find.byKey(const Key('network_online')));
+    // Restore real internet connectivity and watch automatic sync succeed.
+    connectivity.setOnline(true);
     await tester.pumpAndSettle();
 
+    expect(find.text('Online • Connected'), findsOneWidget);
     expect(find.text('Synced'), findsOneWidget);
     expect(find.text('1/1 synced'), findsOneWidget);
+    expect(endpoint.serverReceivedIds.length, 1);
 
     controller.dispose();
+    connectivity.dispose();
   });
 }

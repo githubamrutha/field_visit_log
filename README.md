@@ -9,7 +9,7 @@ A lightweight offline-first Flutter mobile app built for field agents visiting s
   1. **Today's Visits** (`lib/screens/today_visits_screen.dart`): Displays visits logged today, sync summary (`synced / total`), per-visit sync status badges (`Pending sync`, `Syncing...`, `Synced`, `Sync failed`), and manual `Retry` / `Sync Now` actions.
   2. **Log Shop Visit** (`lib/screens/log_visit_screen.dart`): Captures **Shop Name**, **Visit Outcome** (`Order Placed`, `Visited - No Order`, `Shop Closed`, `Needs Follow-Up`), and **Visit Note**.
 - **Local persistence across restarts**: Visits are serialized to device storage via `SharedPreferencesVisitStorage` (`lib/services/visit_storage.dart`) before any network call is attempted. Any visit left in `syncing` if the app is killed mid-flight is automatically recovered to `pending` on startup.
-- **Stubbed sync + retry queue**: `StubSyncEndpoint` (`lib/services/sync_endpoint.dart`) simulates network drops (`Online`, `Flaky (50%)`, `No Signal`) with idempotent visit ID tracking. `VisitSyncController` (`lib/services/visit_sync_controller.dart`) retries failed uploads with capped exponential backoff and automatically flushes the queue when signal returns.
+- **Real connectivity check + sync retry queue**: `DeviceConnectivityMonitor` (`lib/services/connectivity_service.dart`) checks both OS network interfaces (`connectivity_plus`) and upstream reachability before allowing uploads. When mobile data or Wi-Fi is off, visits stay in the local offline queue (`Pending sync`) and automatically upload to `StubSyncEndpoint` (`lib/services/sync_endpoint.dart`) as soon as internet connectivity returns. Transient server failures retry with capped exponential backoff.
 
 ### Stretches Included
 - **Shop-front photo attachment**: Capture via camera/gallery (`image_picker`) or attach an in-memory generated sample storefront photo for quick testing on desktop/web; photos persist locally across restarts and expand in a preview dialog on tap.
@@ -37,10 +37,10 @@ flutter test
 
 ## How to Verify Offline & Retry Behavior
 
-1. Open the app — it starts in **Flaky (50%)** signal mode (or tap **No Signal** in the Signal Simulator panel).
+1. Turn off mobile data and Wi-Fi (or enable Airplane Mode) on your device — the banner updates to **Offline • No internet connection**.
 2. Tap **Log Visit**, enter a shop name, outcome, note (and optional photo), and tap **Save Visit**.
-3. Reload the browser tab / restart the app — the logged visit and its sync status remain persisted.
-4. Switch the Signal Simulator to **Online** (or tap **Retry** / **Sync Now**) — queued/failed visits sync automatically and transition to **Synced**.
+3. The visit saves to local storage and stays **Pending sync** (`Saved locally • Waiting for internet`), even if you close and reopen the app while offline.
+4. Turn mobile data or Wi-Fi back on — the app detects internet recovery, switches to **Online • Connected**, and automatically syncs queued visits to **Synced**.
 
 ## Live Demo Hosting (GitHub Pages)
 
